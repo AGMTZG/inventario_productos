@@ -1,0 +1,50 @@
+# build artifacts
+bin/
+obj/
+out/
+
+# User-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Logs
+*.log
+logs/
+
+# Visual Studio Code
+.vscode/
+
+# Rider
+.idea/
+
+# ASP.NET temp files
+*.vs/
+
+# NuGet packages
+packages/
+*.nupkg
+.project.assets.json
+
+# Dotnet tools
+.tools/
+
+# Coverage results
+coverage/
+*.coverlet/
+*.coverage
+
+# Debugging
+launchSettings.json
+
+# Database files
+*.mdf
+*.ldf
+*.sqlite
+
+# Secrets
+secrets.json
+
+# Docker
+docker-compose.override.yml

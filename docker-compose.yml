@@ -1,0 +1,98 @@
+services:
+  nginx-service:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile-prod
+    restart: always
+    depends_on:
+      - frontend-service
+      - backend-service
+    ports:
+      - "8080:8080"
+    networks:
+      - frontend
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "nginx -t || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+   
+  frontend-service:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile-prod
+    networks:
+      - frontend
+
+  backend-service:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile-prod
+    ports:
+      - "3001:5000"
+    environment:
+      ASPNETCORE_URLS: "http://0.0.0.0:5000"
+      DOTNET_CONNECTION_STRING: ${DOTNET_CONNECTION_STRING}
+      DOTNET_gcServer: "1"
+      DOTNET_gcConcurrent: "1"
+      DOTNET_GCHeapHardLimit: "0x30000000" # ~768 MB
+    mem_limit: 1g
+    depends_on:
+      sqlserver-service:
+        condition: service_healthy
+    networks:
+      - backend
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+   
+  # En produccion, el healthcheck es mas agresivo
+  sqlserver-service:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    shm_size: 1g
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Standard"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD}
+      TZ: ${TIMEZONE}
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    mem_limit: 4g
+    cpus: 2.0
+    restart: always
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pidof sqlservr || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  migrations:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile-ef
+    environment:
+      DOTNET_CONNECTION_STRING: ${DOTNET_CONNECTION_STRING}
+    depends_on:
+      sqlserver-service:
+        condition: service_healthy
+    networks:
+      - database
+      
+volumes:
+  nuget-cache:
+  sqlserver-data:
+  node-modules:
+
+networks:
+  frontend:
+  backend:
+  database:

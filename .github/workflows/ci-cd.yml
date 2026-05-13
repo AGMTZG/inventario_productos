@@ -1,0 +1,154 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  AWS_REGION: us-east-1
+  PROJECT_NAME: inventario-productos
+
+permissions:
+  id-token: write  # requerido para OIDC
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0"
+
+      - name: Restaurar dependencias
+        run: dotnet restore backend.Tests/backend.Tests.csproj
+
+      - name: Correr tests
+        run: dotnet test backend.Tests/backend.Tests.csproj --no-restore --verbosity normal
+
+  build-and-push:
+    name: Build & Push a ECR
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      image_tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generar tag de imagen
+        id: tag
+        run: echo "tag=${{ github.sha }}" >> $GITHUB_OUTPUT
+
+      - name: Autenticar con AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login a ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build y push backend
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker build -f backend/Dockerfile-prod \
+            -t $ECR_REGISTRY/$PROJECT_NAME-backend:$IMAGE_TAG \
+            -t $ECR_REGISTRY/$PROJECT_NAME-backend:latest \
+            ./backend
+          docker push $ECR_REGISTRY/$PROJECT_NAME-backend:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$PROJECT_NAME-backend:latest
+
+      - name: Build y push nginx
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker build -f nginx/Dockerfile-k8s \
+            -t $ECR_REGISTRY/$PROJECT_NAME-nginx:$IMAGE_TAG \
+            -t $ECR_REGISTRY/$PROJECT_NAME-nginx:latest \
+            .
+          docker push $ECR_REGISTRY/$PROJECT_NAME-nginx:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$PROJECT_NAME-nginx:latest
+
+      - name: Build y push migrations
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker build -f backend/Dockerfile-ef \
+            -t $ECR_REGISTRY/$PROJECT_NAME-migrations:$IMAGE_TAG \
+            -t $ECR_REGISTRY/$PROJECT_NAME-migrations:latest \
+            ./backend
+          docker push $ECR_REGISTRY/$PROJECT_NAME-migrations:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$PROJECT_NAME-migrations:latest
+
+  deploy:
+    name: Deploy a EKS
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Autenticar con AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login a ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Configurar kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --region $AWS_REGION \
+            --name $PROJECT_NAME-cluster
+
+      - name: Aplicar secrets y configmaps
+        run: |
+          kubectl apply -f k8s/nginx-configmap.yaml
+
+      - name: Correr migraciones
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          kubectl delete job migrations-job --ignore-not-found
+          kubectl apply -f k8s/migrations-job.yaml
+          kubectl set image job/migrations-job \
+            migrations-container=$ECR_REGISTRY/$PROJECT_NAME-migrations:$IMAGE_TAG
+          kubectl wait --for=condition=complete job/migrations-job --timeout=120s
+
+      - name: Deploy backend
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          kubectl apply -f k8s/backend-service.yaml
+          kubectl apply -f k8s/backend-deployment.yaml
+          kubectl set image deployment/backend-deployment \
+            backend-container=$ECR_REGISTRY/$PROJECT_NAME-backend:$IMAGE_TAG
+          kubectl rollout status deployment/backend-deployment
+
+      - name: Deploy nginx
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+        run: |
+          kubectl apply -f k8s/nginx-service.yaml
+          kubectl apply -f k8s/nginx-deployment.yaml
+          kubectl set image deployment/nginx-deployment \
+            nginx-container=$ECR_REGISTRY/$PROJECT_NAME-nginx:$IMAGE_TAG
+          kubectl rollout status deployment/nginx-deployment

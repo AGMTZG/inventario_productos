@@ -1,0 +1,35 @@
+# Build stage
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG BUILDCONFIG=Release
+WORKDIR /src
+
+# Copy the project files and restore the dependencies
+COPY ["backend.csproj", "./"]
+RUN dotnet restore "backend.csproj"
+
+# Copy the remainign files and build the application
+COPY . .
+RUN dotnet build "backend.csproj" -c $BUILDCONFIG -o /app/build
+
+# Publish stage
+FROM build AS publish
+ARG BUILDCONFIG=Release
+RUN dotnet publish "backend.csproj" -c $BUILDCONFIG -o /app/publish \
+    /p:PublishSingleFile=false
+
+# Runtime stage
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+
+# Create non-root user for security
+RUN groupadd -g 1001 dotnet && \
+    useradd -u 1001 -g dotnet -s /bin/false dotnet
+
+# Copy published app and set permissions
+COPY --from=publish --chown=dotnet:dotnet /app/publish .
+
+# Switch to non-root user
+USER dotnet
+
+EXPOSE 5000
+ENTRYPOINT ["dotnet", "backend.dll"]

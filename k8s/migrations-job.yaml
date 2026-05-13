@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrations-job
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+      - name: wait-for-sqlserver
+        image: busybox:1.37
+        command:
+        - sh
+        - -c
+        - |
+          echo "Esperando a SQL Server..."
+          until nc -z sqlserver-service 1433; do
+            echo "SQL Server no disponible, reintentando en 5s..."
+            sleep 5
+          done
+          echo "SQL Server listo."
+      containers:
+      - name: migrations-container
+        image: inventario_productos-migrations
+        imagePullPolicy: Always
+        env:
+        - name: DOTNET_CONNECTION_STRING
+          valueFrom:
+            secretKeyRef:
+              name: dotnet-connection-secret
+              key: DOTNET_CONNECTION_STRING

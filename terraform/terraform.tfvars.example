@@ -1,0 +1,13 @@
+aws_region         = "us-east-1"
+project_name       = "inventario-productos"
+kubernetes_version = "1.31"
+
+vpc_cidr           = "10.0.0.0/16"
+availability_zones = ["us-east-1a", "us-east-1b"]
+
+node_instance_type = "t3.medium"
+node_desired_size  = 2
+node_min_size      = 1
+node_max_size      = 3
+
+github_repo = "AGMTZG/inventario-productos"

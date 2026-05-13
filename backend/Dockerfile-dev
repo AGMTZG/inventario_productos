@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0
+
+WORKDIR /src
+
+# Enviroment variables for dev
+ENV DOTNET_USE_POLLING_FILE_WATCHER=1
+ENV DOTNET_NOLOGO=1
+
+# Copy the project files and restore the dependencies
+COPY ["backend.csproj", "./"]
+RUN dotnet restore "backend.csproj"
+
+# Copy the remainign files
+COPY . .
+
+# Expose the port the application listens on
+EXPOSE 5000
+
+# Dotnet watch allows hot reload in dev
+CMD ["dotnet", "watch", "run", "--project", "backend.csproj", "--urls", "http://0.0.0.0:5000"]

@@ -1,0 +1,17 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0
+
+WORKDIR /src
+
+# Copy the project files and restore the dependencies
+COPY ["backend.csproj", "./"]
+RUN dotnet restore "backend.csproj"
+
+# Copy the remainign files
+COPY . .
+
+# Install EF tool
+RUN dotnet tool install --global dotnet-ef
+ENV PATH="$PATH:/root/.dotnet/tools"
+
+# Run migrations
+ENTRYPOINT ["dotnet","ef","database","update","--project","backend.csproj","--startup-project","backend.csproj"]

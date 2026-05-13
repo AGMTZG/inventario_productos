@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-deployment
+  labels:
+    app: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend-container
+        image: inventario_productos-backend
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 5000
+        env:
+        - name: ASPNETCORE_URLS
+          value: "http://0.0.0.0:5000"
+        - name: DOTNET_gcServer
+          value: "1"
+        - name: DOTNET_gcConcurrent
+          value: "1"
+        - name: DOTNET_GCHeapHardLimit
+          value: "0x30000000"
+        envFrom:
+        - secretRef:
+            name: dotnet-connection-secret
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 5000
+          initialDelaySeconds: 15
+          periodSeconds: 10

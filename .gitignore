@@ -1,0 +1,16 @@
+.env
+
+# .NET build artifacts
+backend/bin/
+backend/obj/
+
+# Kubernetes secrets con credenciales reales
+k8s/dotnet-connection-secret.yaml
+k8s/sqlserver-secret.yaml
+
+# Terraform
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfvars
+terraform/terraform.tfstate
+terraform/terraform.tfstate.backup
